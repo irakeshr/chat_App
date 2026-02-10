@@ -16,3 +16,7 @@ export const getMessages=()=>{
 export const deleteMessage=(id:number)=>{
     return commonAPI("DELETE",serverURL+`/api/message/${id}`, null)
 }
+
+export const updateMessage=(id:number, data:any)=>{
+    return commonAPI("PUT",serverURL+`/api/message/${id}`, data)
+}

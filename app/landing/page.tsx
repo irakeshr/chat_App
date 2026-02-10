@@ -1,8 +1,8 @@
 'use client'
 import Image from "next/image";
 import Message from "@/app/components/Message";
-import { useEffect, useState } from "react";
-import { addMessage, getMessages, deleteMessage } from "@/server/allApi";
+import { useEffect, useState, useRef } from "react";
+import { addMessage, getMessages, deleteMessage, updateMessage } from "@/server/allApi";
 import { initializeSocket, getSocket } from "@/server/socket";
 import serverURL from "@/server/serverURL";
 
@@ -30,6 +30,16 @@ export default function Landing() {
   const [messages, setMessages] = useState<MessageData[]>([]);
    const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom when messages change
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
 
 
   const handleSendMessage = async (e: React.MouseEvent<HTMLButtonElement>): Promise<void> => {
@@ -80,6 +90,30 @@ export default function Landing() {
       console.error('Error deleting message:', error);
     }
   };
+
+  const handleEditMessage = async (id: number, newContent: string): Promise<void> => {
+    try {
+      const response = await updateMessage(id, { message: newContent });
+      if (response.data && response.data.success) {
+        console.log("Message updated successfully");
+        
+        // Update local state with the edited message
+        setMessages((prevMessages) =>
+          prevMessages.map(msg =>
+            msg.id === id ? { ...msg, message: newContent } : msg
+          )
+        );
+        
+        // Emit edit event via socket for real-time updates to other users
+        const socket = getSocket();
+        if (socket) {
+          socket.emit('edit_message', { id, message: newContent });
+        }
+      }
+    } catch (error) {
+      console.error('Error updating message:', error);
+    }
+  };
   
   useEffect(() => {
     // Get user ID from localStorage
@@ -112,10 +146,21 @@ export default function Landing() {
       setMessages((prevMessages) => prevMessages.filter(msg => msg.id !== data.id));
     });
 
+    // Listen for message edits
+    socket.on('message_edited', (data: { id: number; message: string }) => {
+      console.log('Message edited from socket:', data.id);
+      setMessages((prevMessages) =>
+        prevMessages.map(msg =>
+          msg.id === data.id ? { ...msg, message: data.message } : msg
+        )
+      );
+    });
+
     // Cleanup on unmount
     return () => {
       socket.off('receive_message');
       socket.off('message_deleted');
+      socket.off('message_edited');
     };
   }, []);
 
@@ -145,10 +190,11 @@ export default function Landing() {
       {/* --- MAIN CHAT AREA --- */}
       <main className="flex-1 flex flex-col bg-white dark:bg-[#0f172a]">
         <header className="h-16 flex items-center justify-between px-6 border-b border-slate-100 dark:border-slate-800">
+
           <div className="flex items-center gap-3">
-            <span className="material-symbols-outlined text-slate-400">tag</span>
+            <span className="material-symbols-outlined text-slate-400">people</span>
             <div>
-              <h2 className="font-bold">project-alpha</h2>
+              <h2 className="font-bold">Private Group</h2>
               <p className="text-[11px] text-slate-400 flex items-center gap-1">
                 <span className="material-symbols-outlined text-[12px] text-green-500">group</span>
                 24 members online
@@ -174,18 +220,22 @@ export default function Landing() {
               <p className="text-slate-400">No messages yet. Start the conversation!</p>
             </div>
           ) : (
-            messages.map((msg) => (
-              console.log(userId !== null && msg.user_id.toString() === userId),
-              <Message
-                key={msg.id}
-                id={msg.id}
-                isMe={userId !== null && msg.user_id.toString() === userId}
-                user={msg.user_name}
-                time={formatTime(msg.created_at)}
-                content={msg.message}
-                onDelete={handleDeleteMessage}
-              />
-            ))
+            <>
+              {messages.map((msg) => (
+                console.log(userId !== null && msg.user_id.toString() === userId),
+                <Message
+                  key={msg.id}
+                  id={msg.id}
+                  isMe={userId !== null && msg.user_id.toString() === userId}
+                  user={msg.user_name}
+                  time={formatTime(msg.created_at)}
+                  content={msg.message}
+                  onDelete={handleDeleteMessage}
+                  onEdit={handleEditMessage}
+                />
+              ))}
+              <div ref={messagesEndRef} />
+            </>
           )}
         </div>
 
